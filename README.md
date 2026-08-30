@@ -6,21 +6,29 @@ translation files. Built with BepInEx 6 (IL2CPP).
 
 ## Known limitations
 
-- **Selecting your language requires a game restart to fully take hold.**
-  Picking it in Settings switches the game into that language state
-  correctly, and it persists across restarts from then on — but not
-  everything already on screen updates immediately. After selecting your
-  language once, restart the game; from then on it starts directly in your
-  language, fully translated, with no further action needed.
+- **A few menu elements may need a game restart to translate.** Selecting
+  your language translates almost everything immediately, including
+  whatever's already on screen. A handful of elements that aren't yet
+  constructed at the moment you switch can stay in English until you
+  restart — from then on the game starts directly in your language, fully
+  translated.
 - **Map/scenario names can't be translated.** These come from a separate
   data source (`quickstart.json`-driven scenario metadata) outside the
   shared localization system this mod hooks into.
+- **A game update can still occasionally break this mod.** The game's
+  assemblies are obfuscated, and internal class names this mod looks for
+  are found by their structural shape rather than hardcoded — so small
+  code changes on the game's side are tolerated, but a large enough
+  restructuring can still cause a class not to be found. If that happens,
+  the plugin logs a clear warning and disables just the affected feature
+  rather than crashing, so check `BepInEx/LogOutput.log` for lines
+  containing "fingerprint match failed" if something stops working after a
+  game update.
 
 ## Requirements
 
 - The game with **BepInEx 6 (IL2CPP)** installed and launched at least once
-  (so `BepInEx/interop/` and `BepInEx/core/` exist). 
-  [In nexusmods for HOMM Olden Era specifically](https://www.nexusmods.com/heroesofmightandmagicoldenera/mods/36)
+  (so `BepInEx/interop/` and `BepInEx/core/` exist).
 - [.NET 6 SDK](https://dotnet.microsoft.com/download) or newer, to build the
   plugin.
 - Your translation, in the same file format the game itself uses (below).
@@ -49,9 +57,9 @@ translation files. Built with BepInEx 6 (IL2CPP).
    into `BepInEx/plugins/OldenEraCustomLanguage/`.
 
 3. Launch the game, open Settings → General → Language, select your
-   language (shown as whatever's in `displayname.txt`), then **restart the
-   game** — see Known limitations above. From then on it starts directly in
-   your language.
+   language (shown as whatever's in `displayname.txt`), then confirm. Most
+   of the game translates immediately; if a few elements don't, they'll
+   pick it up on your next restart — see Known limitations above.
 
 Re-running `build.sh` never touches your `lang/` folder once it's deployed,
 so rebuilding after a game patch is always safe.
@@ -110,12 +118,17 @@ isn't present in every official language and can usually be skipped.)
   expects it, or is empty.
 - **Language appears but text doesn't change** — check the same log line
   for "translated strings loaded." If it's 0, your `texts/*.json` files
-  likely don't parse (check for JSON syntax errors). If it's a real number
-  but text still shows English, restart the game after selecting your
-  language.
+  likely don't parse (check for JSON syntax errors). If it's a real number,
+  check `BepInEx/plugins/OldenEraCustomLanguage/apply_translations_log.txt`
+  for how many strings were actually applied to live game data.
 - **Build fails** — see the comments in `build.sh`. Most failures are either
   a missing .NET SDK, or BepInEx not having been launched once yet (needed
   to generate `BepInEx/interop/`).
+- **Log shows "fingerprint match failed"** — a game update changed
+  something internal enough that this mod couldn't find it. The plugin
+  still loads and won't crash the game, but the specific feature mentioned
+  in that warning won't work until the mod is updated to match the new
+  game version.
 
 ## How this works
 
@@ -134,8 +147,25 @@ dump:
    lookup logic reads from, keyed by `sid`. From then on that lookup
    returns your translation on its own — including correctly substituting
    values into templated text, the same way it already does for the game's
-   16 official languages.
+   16 official languages. Since the game can expose more than one accessor
+   to what's structurally the same data, every matching one gets updated,
+   not just the first found.
+
+Whatever's already rendered on screen at the moment you switch doesn't
+automatically re-read from that data (UI text is typically queried once),
+so a one-time sweep directly swaps any visible text that still matches the
+original English for its translation, using a mapping built live from the
+same data just edited above.
+
+The internal game classes this relies on don't have real names available —
+the game is obfuscated, and BepInEx's deobfuscation pack names them by a
+hash of their structure instead. Rather than hardcode those generated
+names, this mod finds each class at startup by its distinctive structural
+fingerprint — the same technique used to find them by hand in the first
+place — so it tolerates the kind of small internal changes a patch
+typically makes. Methods discovered this way are only ever called
+directly, never patched, since patching a wrongly-matched method that the
+game itself calls frequently can cause serious performance problems.
 
 None of this modifies any game file — everything lives in this plugin's own
-folder. It should survive most future game patches, as long as the hooked
-methods' shapes don't change.
+folder.
